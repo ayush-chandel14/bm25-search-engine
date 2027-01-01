@@ -46,6 +46,10 @@ class SearchEngine:
         *,
         k1: float = 1.5,
         b: float = 0.75,
+        title_weight: float = 3.0,
+        body_weight: float = 1.0,
+        b_title: float | None = 0.5,
+        b_body: float | None = None,
         cache_capacity: int = 1_024,
         cache_ttl_seconds: float | None = 300.0,
         snippet_max_chars: int = 160,
@@ -53,7 +57,15 @@ class SearchEngine:
         trie_body_weight: int = 1,
     ) -> None:
         self.index = index if index is not None else InvertedIndex()
-        self.ranker = BM25Ranker(self.index, k1=k1, b=b)
+        self.ranker = BM25Ranker(
+            self.index,
+            k1=k1,
+            b=b,
+            title_weight=title_weight,
+            body_weight=body_weight,
+            b_title=b_title,
+            b_body=b_body,
+        )
         self.snippet_max_chars = snippet_max_chars
         self._trie_title_weight = trie_title_weight
         self._trie_body_weight = trie_body_weight
@@ -202,6 +214,10 @@ class SearchEngine:
         *,
         k1: float = 1.5,
         b: float = 0.75,
+        title_weight: float = 3.0,
+        body_weight: float = 1.0,
+        b_title: float | None = 0.5,
+        b_body: float | None = None,
         cache_capacity: int = 1_024,
         cache_ttl_seconds: float | None = 300.0,
     ) -> SearchEngine:
@@ -213,6 +229,10 @@ class SearchEngine:
             trie=trie,
             k1=k1,
             b=b,
+            title_weight=title_weight,
+            body_weight=body_weight,
+            b_title=b_title,
+            b_body=b_body,
             cache_capacity=cache_capacity,
             cache_ttl_seconds=cache_ttl_seconds,
         )
