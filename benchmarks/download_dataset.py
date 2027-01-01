@@ -26,8 +26,6 @@ USER_AGENT = (
 
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _REF_RE = re.compile(r"<ref[^>]*>.*?</ref>|<ref[^/>]*/>", re.DOTALL | re.IGNORECASE)
-_TEMPLATE_RE = re.compile(r"\{\{[^{}]*\}\}")
-_TABLE_RE = re.compile(r"\{\|.*?\|\}", re.DOTALL)
 _DROP_LINK_RE = re.compile(r"\[\[(?:File|Image|Category|Media|Wikipedia):[^\]]*\]\]", re.IGNORECASE)
 _PIPE_LINK_RE = re.compile(r"\[\[[^|\]]*\|([^\]]+)\]\]")
 _PLAIN_LINK_RE = re.compile(r"\[\[([^\]]+)\]\]")
@@ -38,18 +36,40 @@ _QUOTES_RE = re.compile(r"'{2,}")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
+def _strip_nested_blocks(text: str, open_delim: str, close_delim: str) -> str:
+    """Remove arbitrarily nested delimiter blocks (e.g. {{...}} or {|...|}) in O(n)."""
+    out: list[str] = []
+    depth = 0
+    i = 0
+    n = len(text)
+    o_len = len(open_delim)
+    c_len = len(close_delim)
+
+    while i < n:
+        if text.startswith(open_delim, i):
+            depth += 1
+            i += o_len
+        elif depth > 0 and text.startswith(close_delim, i):
+            depth -= 1
+            i += c_len
+            if depth == 0:
+                out.append(" ")
+        elif depth == 0:
+            out.append(text[i])
+            i += 1
+        else:
+            i += 1
+    return "".join(out)
+
+
 def clean_wikitext(raw: str, *, max_chars: int = 1_200) -> str:
-    """Strip common MediaWiki markup and return a clean plain-text excerpt."""
-    # Trim raw input early so regexes stay fast on very long articles.
-    text = raw[: max_chars * 4]
+    """Strip nested MediaWiki templates/tables/markup and return plain-text prose."""
+    # Scan deep enough to clear multi-kilobyte {{Infobox ...}} headers completely.
+    text = raw[: max_chars * 16]
     text = _COMMENT_RE.sub(" ", text)
     text = _REF_RE.sub(" ", text)
-    text = _TABLE_RE.sub(" ", text)
-    for _ in range(3):
-        updated = _TEMPLATE_RE.sub(" ", text)
-        if updated == text:
-            break
-        text = updated
+    text = _strip_nested_blocks(text, "{|", "|}")
+    text = _strip_nested_blocks(text, "{{", "}}")
     text = _DROP_LINK_RE.sub(" ", text)
     text = _PIPE_LINK_RE.sub(r"\1", text)
     text = _PLAIN_LINK_RE.sub(r"\1", text)

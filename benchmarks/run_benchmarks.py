@@ -96,6 +96,18 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Optional path to dump raw benchmark metrics as JSON",
     )
+    parser.add_argument(
+        "--title-weight",
+        type=float,
+        default=3.0,
+        help="BM25F title field weight (use 1.0 with --b-title 0.75 for classic BM25)",
+    )
+    parser.add_argument(
+        "--b-title",
+        type=float,
+        default=0.5,
+        help="BM25F title length normalization parameter (default: 0.5)",
+    )
     return parser.parse_args()
 
 
@@ -133,7 +145,11 @@ def main() -> None:
     assert reloaded.num_docs == index.num_docs
 
     # 3. Query latency benchmark (tracemalloc stopped for true latency)
-    ranker = BM25Ranker(reloaded)
+    ranker = BM25Ranker(
+        reloaded,
+        title_weight=args.title_weight,
+        b_title=args.b_title,
+    )
     workload = build_query_workload(reloaded, num_queries=args.queries, seed=args.seed)
 
     # Warmup pass (populates stemmer cache & interpreter paths)

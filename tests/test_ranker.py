@@ -178,3 +178,92 @@ def test_ranker_with_persisted_index(tmp_path: Path) -> None:
     results = BM25Ranker(reloaded).search("retrieval scoring")
     assert len(results) == 1
     assert results[0].document.doc_id == "d2"
+
+
+def test_bm25f_title_boost_outranks_dense_body_match() -> None:
+    index = InvertedIndex()
+    index.add_documents(
+        [
+            Document(
+                doc_id="body-heavy",
+                title="Software Overview",
+                body="Python programming language guides mentionpython programming language often.",
+            ),
+            Document(
+                doc_id="exact-title",
+                title="Python programming language",
+                body="General purpose interpreted software tool building applications.",
+            ),
+        ]
+    )
+
+    classic_bm25 = BM25Ranker(index)
+    assert classic_bm25.search("python programming language")[0].document.doc_id == "body-heavy"
+
+    bm25f = BM25Ranker(index, title_weight=3.0, body_weight=1.0, b_title=0.5)
+    results = bm25f.search("python programming language")
+
+    assert results[0].document.doc_id == "exact-title"
+    assert results[0].score > results[1].score
+
+
+def test_bm25f_exact_formula_and_single_saturation() -> None:
+    analyzer = TextAnalyzer(use_stemming=False, remove_stopwords=False)
+    index = InvertedIndex(analyzer=analyzer)
+    index.add_documents(
+        [
+            Document(doc_id="d1", title="solar system", body="solar orbits planets"),
+            Document(doc_id="d2", title="milky way galaxy", body="stars gas dust"),
+        ]
+    )
+
+    ranker = BM25Ranker(index, k1=1.5, b=0.75, title_weight=3.0, body_weight=1.0, b_title=0.5)
+    results = ranker.search("solar")
+    assert len(results) == 1
+
+    # d1: title_len=2 (avg=2.5), body_len=3 (avg=3.0), title_tf=1, body_tf=1
+    expected_idf = math.log(1.0 + (2 - 1 + 0.5) / (1 + 0.5))
+    b_title_norm = 0.5 + 0.5 * (2 / 2.5)
+    b_body_norm = 0.25 + 0.75 * (3 / 3.0)
+    pseudo_tf = (3.0 * 1 / b_title_norm) + (1.0 * 1 / b_body_norm)
+    expected_score = expected_idf * (pseudo_tf * 2.5) / (pseudo_tf + 1.5)
+
+    assert results[0].score == pytest.approx(expected_score)
+
+
+def test_bm25f_title_only_and_validation() -> None:
+    index = InvertedIndex()
+    index.add_documents(
+        [
+            Document(doc_id="title-hit", title="Rust", body="Systems guide"),
+            Document(doc_id="body-hit", title="Guide", body="Rust memory safety"),
+        ]
+    )
+
+    title_only = BM25Ranker(index, title_weight=2.0, body_weight=0.0)
+    results = title_only.search("rust")
+    assert [r.document.doc_id for r in results] == ["title-hit"]
+
+    with pytest.raises(ValueError, match="non-negative"):
+        BM25Ranker(index, title_weight=-1.0)
+    with pytest.raises(ValueError, match="positive"):
+        BM25Ranker(index, title_weight=0.0, body_weight=0.0)
+    with pytest.raises(ValueError, match="b_title"):
+        BM25Ranker(index, b_title=1.5)
+
+
+def test_bm25f_persisted_index_roundtrip(tmp_path: Path) -> None:
+    index = InvertedIndex()
+    index.add_documents(
+        [
+            Document(doc_id="small", title="Small solar system body", body="solar system rocks"),
+            Document(doc_id="exact", title="Solar System", body="The sun and orbiting planets"),
+        ]
+    )
+
+    path = tmp_path / "bm25f.index.gz"
+    index.save(path)
+    reloaded = InvertedIndex.load(path)
+
+    results = BM25Ranker(reloaded, title_weight=3.0, b_title=0.5).search("solar system")
+    assert results[0].document.doc_id == "exact"
